@@ -1,0 +1,93 @@
+{
+  "theme": "light",
+  "archetype": "4 (Swiss & High-Contrast) adapted for Modern SaaS",
+  "design_philosophy": "A sophisticated, high-contrast dashboard with a calm, focused recording interface. Using a deep ocean blue and sharp cyan palette to meet the user's blue/teal requirement without resorting to cheap, generic tech colors. Generous spacing, optical alignment, and 'Control Room' grids for the analytics.",
+  "colors": {
+    "background": "#F8FAFC",
+    "surface": "#FFFFFF",
+    "primary": "#0B2B36",
+    "primary_hover": "#133D4D",
+    "accent_teal": "#009DAE",
+    "accent_teal_light": "#E0F7FA",
+    "text_primary": "#020817",
+    "text_secondary": "#475569",
+    "border": "#E2E8F0",
+    "success": "#10B981",
+    "warning": "#F59E0B",
+    "error": "#EF4444"
+  },
+  "typography": {
+    "heading_font": "Outfit",
+    "body_font": "Manrope",
+    "scales": {
+      "h1": "text-4xl sm:text-5xl lg:text-6xl tracking-tight font-semibold text-[#0B2B36]",
+      "h2": "text-2xl sm:text-3xl lg:text-4xl tracking-tight font-medium text-[#0B2B36]",
+      "h3": "text-xl sm:text-2xl font-medium",
+      "h4": "text-lg sm:text-xl font-medium",
+      "body": "text-base leading-relaxed text-[#475569]",
+      "small": "text-sm text-[#475569]",
+      "overline": "text-xs font-bold uppercase tracking-[0.2em] text-[#009DAE]"
+    }
+  },
+  "layout": {
+    "sidebar": "w-64 fixed h-screen border-r border-[#E2E8F0] bg-white flex flex-col justify-between py-8 px-6 hidden md:flex",
+    "mobile_nav": "md:hidden flex items-center justify-between p-4 border-b border-[#E2E8F0] bg-white",
+    "main_content": "ml-0 md:ml-64 p-6 md:p-12 min-h-screen bg-[#F8FAFC]",
+    "grid_system": "grid grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-6",
+    "spacing": "Generous Tailwind scale: p-6, p-8, gap-6, gap-8",
+    "border_radius": "rounded-2xl"
+  },
+  "components": {
+    "cards": {
+      "style": "bg-white rounded-2xl border border-[#E2E8F0] p-6 md:p-8 shadow-sm transition-all hover:shadow-md hover:-translate-y-1",
+      "usage": "Use for all stat cards and result containers."
+    },
+    "buttons": {
+      "primary": "bg-[#0B2B36] text-white rounded-full px-6 py-3 font-medium hover:bg-[#133D4D] transition-colors focus:ring-2 focus:ring-[#009DAE] focus:ring-offset-2",
+      "secondary": "bg-[#E0F7FA] text-[#009DAE] rounded-full px-6 py-3 font-medium hover:bg-[#B2EBF2] transition-colors",
+      "record_button": "bg-[#EF4444] text-white rounded-full w-24 h-24 flex items-center justify-center shadow-[0_8px_32px_rgba(239,68,68,0.3)] hover:bg-[#DC2626] transition-transform hover:scale-105 active:scale-95 animate-pulse"
+    },
+    "recording_interface": {
+      "style": "Calm, minimalist interface. Show only essential controls (mic button, timer) in the center of the screen during recording. Hide complex analytics until 'Analyze' is clicked."
+    },
+    "charts": {
+      "circular_gauge": "Use Recharts PieChart or custom SVG. Use #009DAE for the filled portion, #E2E8F0 for the track. Center the total score in the middle of the donut.",
+      "line_chart": "Recharts LineChart for history. Line color #009DAE, stroke width 3, dot radius 4, smooth curve (monotone). Grid lines dashed #E2E8F0."
+    },
+    "sidebar_nav": {
+      "links": "flex items-center gap-3 px-4 py-3 rounded-xl text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0B2B36] transition-colors",
+      "active_link": "bg-[#E0F7FA] text-[#009DAE] font-medium"
+    }
+  },
+  "media": {
+    "hero_image": {
+      "url": "https://images.unsplash.com/photo-1544531586-fde5298cdd40?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA1NzV8MHwxfHNlYXJjaHwxfHxwcm9mZXNzaW9uYWwlMjBwdWJsaWMlMjBzcGVha2luZyUyMHNwZWFrZXJ8ZW58MHx8fHwxNzgzMTU3NDc2fDA&ixlib=rb-4.1.0&q=85",
+      "description": "man speaking in front of crowd",
+      "usage": "Use in the landing page hero section, styled with rounded-2xl and a subtle shadow."
+    },
+    "abstract_wave_bg": {
+      "url": "https://images.unsplash.com/photo-1617994452722-4145e196248b?crop=entropy&cs=srgb&fm=jpg&ixid=M3w3NTY2OTV8MHwxfHNlYXJjaHwxfHxhYnN0cmFjdCUyMHNvdW5kJTIwd2F2ZSUyMGRhdGElMjB2aXN1YWxpemF0aW9ufGVufDB8fHx8MTc4MzE1NzQ3Nnww&ixlib=rb-4.1.0&q=85",
+      "description": "a black background with a blue wave of light",
+      "usage": "Use as a subtle decorative background image with very low opacity (e.g., opacity-5 mix-blend-multiply) behind the recording UI to create a sonic atmosphere without distraction."
+    }
+  },
+  "icons": {
+    "library": "lucide-react",
+    "usage": "Use consistent stroke width (1.5 or 2). Required icons: Mic, Square, Play, Activity, History, LayoutDashboard, Menu, X."
+  },
+  "testing": {
+    "data_testid_rules": "All interactive and key informational elements MUST include a data-testid attribute in kebab-case. Examples: data-testid='record-button', data-testid='analyze-button', data-testid='dashboard-nav'."
+  },
+  "instructions_to_main_agent": [
+    "1. Setup Tailwind config with the specified fonts (Outfit, Manrope) and colors.",
+    "2. Implement the Sidebar Navigation and a responsive layout wrapper (sidebar turns into a hamburger menu on mobile).",
+    "3. Build the Landing Page emphasizing the app's value, featuring the hero image.",
+    "4. Build the Record Page: Centered, clean UI for the microphone. Use the MediaRecorder API. Include a timer. Once recorded, show Playback controls and the 'Analyze' button.",
+    "5. Mock the backend logic: Implement dummy calls for Gemini transcription and analysis (Clarity, Fillers, Pace, Grammar).",
+    "6. Build the Results Page: Dashboard style 'Control Room' bento grid. Circular gauge for overall score, stat cards for metrics, and a section for AI feedback and transcript.",
+    "7. Build the History Dashboard: Recharts LineChart for trends and a data table for past attempts.",
+    "8. Adhere strictly to the requested 'rounded-2xl' for cards and 'rounded-full' for buttons.",
+    "9. Use data-testid on all interactive elements to support testing.",
+    "10. Ensure the entire UI is mobile responsive."
+  ]
+}
