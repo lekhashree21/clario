@@ -1,0 +1,21 @@
+{
+  "summary": "Focused retest of 3 previously-blocked items (rounds 3-4 + final_summary + already-completed edge case) after GEMINI_API_KEY rotation. All 4 rounds executed end-to-end, final_summary generated correctly with all required fields, sessions listing reflects completed session with rounds=4, edge case returns HTTP 400 with correct detail, cleanup delete works.",
+  "tested_scope": ["backend"],
+  "passed": [
+    "POST /api/interview/start returned session_id + first question (round=1, total_rounds=4)",
+    "POST /api/interview/respond round 1 -> status='in-progress', round=1, next_question present",
+    "POST /api/interview/respond round 2 -> status='in-progress', round=2, next_question present",
+    "POST /api/interview/respond round 3 -> status='in-progress', round=3, next_question present (one transient Gemini error on first attempt, succeeded on retry)",
+    "POST /api/interview/respond round 4 -> status='completed', final_summary contains overall_score (int=0), clarity_trend (list of 4 ints), confidence_trend (list of 4 ints), strengths (list), weaknesses (list), final_verdict (string)",
+    "GET /api/interview/sessions shows completed session with rounds=4 and overall_score=0 (set, not null)",
+    "Edge case: POST /api/interview/respond on completed session returns HTTP 400 with detail 'Session already completed'",
+    "DELETE /api/interview/session/{id} returns {deleted:true} HTTP 200"
+  ],
+  "failed": [],
+  "action_items": [
+    "Note: one transient Gemini API failure occurred on round 3 (recovered on immediate retry). Not blocking, but backend could benefit from internal retry-on-transient-Gemini-error logic for user resilience. LOW priority."
+  ],
+  "success_rate": {"backend": "100%", "frontend": "N/A (skipped per request)"},
+  "retest_needed": false,
+  "full_testing_deferred": true
+}
