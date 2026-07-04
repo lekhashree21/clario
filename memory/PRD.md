@@ -1,43 +1,40 @@
 # Clario — Communication Assessment Agent (PRD)
 
 ## Original problem statement
-Build a full-stack Communication Assessment Agent web application:
-- Backend accepts audio upload, transcribes via Gemini (chosen over Whisper), analyzes for clarity, filler words, pace (WPM), grammar, and generates coaching feedback. Persists attempts in MongoDB. Exposes history endpoint.
-- Frontend (React + Tailwind) with landing, record (MediaRecorder + timer + playback), results (circular gauge + stat cards + feedback + transcript), history/dashboard (table + recharts line chart), sidebar navigation.
-- Modern blue/teal UI, rounded cards, mobile responsive.
-- Environment vars for GEMINI_API_KEY and MONGODB_URI.
-- Include a Dockerfile.
+Full-stack Communication Assessment Agent. Users record voice → backend transcribes + scores with Gemini → results, history, dashboard. Additive features requested: Mock Interview Mode (multi-round adaptive Gemini interviewer) and a Real-Time Analytics Dashboard with personalized coaching insights.
 
 ## Architecture
-- **Backend**: FastAPI (`/app/backend/server.py`) + `google-genai` SDK, gemini-2.5-flash multimodal audio → single-call JSON scoring.
-- **Frontend**: React 19 + Tailwind + shadcn/ui + Recharts + lucide-react.
-- **DB**: MongoDB via Motor (async), collection `attempts`.
-- **Deployment**: Two separate Dockerfiles (`backend/Dockerfile`, `frontend/Dockerfile` + `nginx.conf`).
+- **Backend**: FastAPI + `google-genai` (`gemini-2.5-flash`) + Motor(Mongo).
+- **Frontend**: React 19 + Tailwind + Recharts + shadcn/ui + lucide-react.
+- **DB Collections**: `attempts` (single-question), `interview_sessions` (mock interview).
+- **Deployment**: Separate `backend/Dockerfile` and `frontend/Dockerfile` (+ nginx).
 
-## User personas
-- Interviewees / candidates preparing for a verbal round.
-- Founders/PMs practising pitches.
-- Non-native English speakers wanting delivery feedback.
+## Implemented — session-by-session
 
-## Core requirements (static)
-- Single-user, no-auth.
-- Blue/teal palette (`#0B2B36` primary, `#009DAE` accent).
-- All interactive elements have `data-testid`.
-- All /api routes prefixed with `/api`.
+### v1 (Feb 2026)
+- Single-question flow: Landing → Record (MediaRecorder) → `/api/analyze` (Gemini audio) → Results (circular gauge + stat cards + feedback + transcript).
+- History/Dashboard with recharts LineChart + table.
+- `/api/analyze` `/api/history` `/api/attempts/{id}` GET/DELETE `/api/stats`.
+- Testing agent PASSED 7/7 backend flows.
 
-## Implemented (Feb 2026)
-- **Backend endpoints** (all under `/api`): `GET /`, `POST /analyze` (multipart audio + duration), `GET /history`, `GET /attempts/{id}`, `DELETE /attempts/{id}`, `GET /stats`.
-- **Gemini integration**: `google.genai.Client` with `gemini-2.5-flash`, `response_mime_type=application/json`, robust JSON extraction.
-- **Frontend pages**: `/` Landing, `/record` (MediaRecorder), `/results/:id`, `/dashboard`, `/history`.
-- **UI**: Fixed sidebar (mobile hamburger), circular SVG score ring, stat cards, recharts LineChart trend (overall + clarity), history table with view + delete.
-- **Docker**: separate Dockerfiles + nginx config for frontend static build.
-- Verified end-to-end by testing agent (7/7 backend flows PASS, live Gemini call succeeded).
+### v2 (Feb 2026) — Mock Interview Mode
+- Backend: `/api/interview/start`, `/api/interview/respond` (audio + session_id), `/api/interview/session/{id}`, `/api/interview/sessions`, `/api/interview/session/{id}` DELETE.
+- 4-round adaptive flow: Gemini generates a follow-up question after each answer based on the full conversation history.
+- On the 4th answer, generates a final_summary (overall_score, clarity_trend, confidence_trend, strengths, weaknesses, final_verdict).
+- Frontend: `/interview` (start + record + follow-up chain + speech synthesis for read-aloud), `/interview/session/:id` (summary with recharts trend + expandable Q&A), `/interview/history` (list of past sessions).
+- Sidebar link added.
+
+### v3 (Feb 2026) — Real-Time Analytics Insights
+- Backend: `GET /api/analytics/insights` returns week-over-week (filler_words / clarity / confidence with % change), best_attempt, weakest_area (with per-metric averages), Gemini-generated insight bullets + focus_recommendation. Gracefully returns `has_data:false` when < 2 sessions.
+- Frontend: `InsightsPanel` at the top of Dashboard/History — 4 cards (WoW, Best attempt with deep-link, Focus area, Coaching insights with dark accent card).
+- Existing table + trend chart preserved unchanged.
+- 429 handling: Gemini quota errors surface as HTTP 429 (fast-fail) instead of tripping the 30s ingress 502.
+- Testing agent: 16/16 planned checks PASSED (rounds 3-4 blocked by external Gemini free-tier daily quota, not a code issue).
 
 ## Backlog
-- **P1**: streaming analysis (SSE) so users see partial transcript while Gemini generates.
-- **P1**: shareable public link for a result (viral loop for practising groups).
-- **P2**: multi-language support / language auto-detect.
-- **P2**: prompt-driven "topics to practise" (e.g., interview cards).
-- **P2**: per-attempt tags + filters in history.
-- **P2**: comparison view (diff two attempts side-by-side).
-- **P2**: Weekly progress email digest (Resend).
+- **P1**: Streaming (SSE) partial transcripts while Gemini processes.
+- **P1**: Shareable public link per result.
+- **P1**: STAR-method scoring (Situation/Task/Action/Result) as a distinct rubric — *never implemented yet*.
+- **P2**: Multi-language / language auto-detect.
+- **P2**: Attempt tags + comparison view.
+- **P2**: Weekly email digest (Resend).

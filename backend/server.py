@@ -115,6 +115,9 @@ async def analyze_audio_with_gemini(audio_bytes: bytes, mime_type: str, duration
         raw = response.text or ""
         return _extract_json(raw)
     except Exception as e:
+        msg = str(e)
+        if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "quota" in msg.lower():
+            raise HTTPException(status_code=429, detail="Gemini quota exceeded. Please try again later.")
         logger.exception("Gemini analysis failed: %s", e)
         raise HTTPException(status_code=502, detail=f"Gemini analysis failed: {e}")
 
@@ -276,6 +279,9 @@ def _gemini_text_json(prompt: str) -> dict:
     except HTTPException:
         raise
     except Exception as e:
+        msg = str(e)
+        if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "quota" in msg.lower():
+            raise HTTPException(status_code=429, detail="Gemini quota exceeded. Please try again later.")
         logger.exception("Gemini text call failed: %s", e)
         raise HTTPException(status_code=502, detail=f"Gemini call failed: {e}")
 
@@ -342,6 +348,9 @@ async def _analyze_answer(audio_bytes: bytes, mime: str, question: str) -> dict:
         )
         return _extract_json(resp.text or "")
     except Exception as e:
+        msg = str(e)
+        if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "quota" in msg.lower():
+            raise HTTPException(status_code=429, detail="Gemini quota exceeded. Please try again later.")
         logger.exception("Gemini answer analysis failed: %s", e)
         raise HTTPException(status_code=502, detail=f"Gemini analysis failed: {e}")
 
