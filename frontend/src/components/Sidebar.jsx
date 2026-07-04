@@ -1,9 +1,10 @@
 import React, { useState } from "react";
 import { NavLink, Link } from "react-router-dom";
-import { Mic, LayoutDashboard, History, Menu, X, Waves } from "lucide-react";
+import { Mic, LayoutDashboard, History, Menu, X, Waves, MessageCircle } from "lucide-react";
 
 const links = [
   { to: "/record", label: "Record", icon: Mic, testid: "nav-record" },
+  { to: "/interview", label: "Mock Interview", icon: MessageCircle, testid: "nav-interview" },
   { to: "/dashboard", label: "Dashboard", icon: LayoutDashboard, testid: "nav-dashboard" },
   { to: "/history", label: "History", icon: History, testid: "nav-history" },
 ];

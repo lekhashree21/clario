@@ -6,14 +6,12 @@ import Landing from "@/pages/Landing";
 import Record from "@/pages/Record";
 import Results from "@/pages/Results";
 import Dashboard from "@/pages/Dashboard";
+import Interview from "@/pages/Interview";
+import { InterviewSummary, InterviewHistory } from "@/pages/InterviewViews";
 import { api } from "@/lib/api";
 
 function App() {
-  useEffect(() => {
-    // warm the api
-    api.get("/").catch(() => {});
-  }, []);
-
+  useEffect(() => { api.get("/").catch(() => {}); }, []);
   return (
     <div className="App">
       <BrowserRouter>
@@ -24,6 +22,9 @@ function App() {
             <Route path="/results/:id" element={<Results />} />
             <Route path="/dashboard" element={<Dashboard />} />
             <Route path="/history" element={<Dashboard withTable />} />
+            <Route path="/interview" element={<Interview />} />
+            <Route path="/interview/session/:sessionId" element={<InterviewSummary />} />
+            <Route path="/interview/history" element={<InterviewHistory />} />
           </Routes>
         </Layout>
       </BrowserRouter>

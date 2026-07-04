@@ -1,0 +1,48 @@
+{
+  "summary": "Backend-only smoke test of new Mock Interview and Analytics Insights endpoints, plus regression of existing endpoints. Core interview flow (start + rounds 1-2), sessions list, session detail, delete, and analytics insights all verified. Rounds 3-4 and the final_summary generation could NOT be validated because Gemini free-tier daily quota (20 req/day) was exhausted during testing, causing subsequent /api/interview/respond calls to time out at the ingress (502 Bad Gateway from Cloudflare while backend retries the 429 with tenacity).",
+  "tested_scope": ["backend", "integration"],
+  "passed": [
+    "Regression GET /api/ -> 200 {message, status:ok}",
+    "Regression GET /api/history -> 200 (returns attempts array)",
+    "Regression GET /api/stats -> 200 {total, avg_overall, best_overall, avg_filler}",
+    "Regression POST /api/analyze with small WAV -> 200; Attempt persisted (id, scores, feedback, filler_breakdown)",
+    "Regression GET /api/attempts/{id} -> 200 for known, 404 for unknown",
+    "Regression DELETE /api/attempts/{id} -> 200 (cleanup after test)",
+    "POST /api/interview/start -> 200 returns {session_id, question, round:1, total_rounds:4}; session persisted",
+    "POST /api/interview/respond round 1 -> 200; status='in-progress'; per_answer + next_question returned; session detail shows questions_and_answers[0] populated",
+    "POST /api/interview/respond round 2 -> 200; status='in-progress'; questions_and_answers[1] populated with next question row",
+    "Edge: POST /api/interview/respond with unknown session_id -> 404",
+    "Edge: POST /api/interview/respond with empty audio -> 400 {detail:'Empty audio upload'}",
+    "GET /api/interview/session/{id} -> 200 returns full doc with session_id, status, created_at, updated_at, questions_and_answers[], final_summary (null while in-progress)",
+    "GET /api/interview/sessions -> 200 array with {session_id, status, created_at, updated_at, rounds, overall_score} summary fields (matches spec: rounds and overall_score present)",
+    "DELETE /api/interview/session/{id} -> 200; subsequent GET /api/interview/session/{id} -> 404",
+    "GET /api/analytics/insights -> 200 has_data=true with week_over_week{this_week,last_week,change_pct}, best_attempt{id,overall,clarity}, weakest_area{metric:'grammar',score,all_scores{clarity,filler_words,confidence,grammar}}, insights (array of 2 Gemini-generated strings), focus_recommendation string"
+  ],
+  "failed": [
+    {
+      "area": "POST /api/interview/respond (rounds 3 & 4) + final_summary",
+      "issue": "Could not complete a full 4-round interview to verify status transition to 'completed' with final_summary. Requests time out at ingress with 502 Bad Gateway. Backend logs show google.genai ClientError 429 RESOURCE_EXHAUSTED — 'Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-2.5-flash'. Tenacity retry loop exceeds the ~30s ingress timeout, so Cloudflare returns 502 while backend is still retrying.",
+      "evidence": "curl to /api/interview/respond returned Cloudflare 502 HTML page; /var/log/supervisor/backend.err.log shows repeated 'ClientError: 429 RESOURCE_EXHAUSTED ... GenerateRequestsPerDayPerProjectPerModel-FreeTier quotaValue: 20'. Session 14a9180a... left with 2 completed rounds and question for round 3 pending; deleted during cleanup.",
+      "priority": "MEDIUM"
+    },
+    {
+      "area": "Edge case: POST /api/interview/respond after status='completed'",
+      "issue": "Not tested — dependent on reaching completed state, which was blocked by the Gemini quota issue above.",
+      "evidence": "N/A — precondition not met",
+      "priority": "LOW"
+    }
+  ],
+  "action_items": [
+    "Gemini free-tier daily quota (20 requests/day) for gemini-2.5-flash is exhausted on the current GEMINI_API_KEY. Either wait for quota reset (~24h), switch to a paid key, or use a different key to complete rounds 3-4 and final_summary validation.",
+    "Consider surfacing 429 from Gemini as a fast 503/429 to the client instead of retrying long enough to trip the ingress 502 (improves observability and UX).",
+    "Once quota is available, re-run: 4x POST /api/interview/respond on a fresh session, verify status transitions to 'completed' with final_summary{overall_score, clarity_trend, confidence_trend, strengths, weaknesses, final_verdict}; then verify sessions list shows rounds=4 and overall_score set; then test edge case POST /api/interview/respond on the completed session returns 400."
+  ],
+  "gemini_integration": {
+    "key_valid": true,
+    "model": "gemini-2.5-flash",
+    "notes": "Key works for /api/analyze (single call per attempt) and interview rounds 1-2 (each round makes 2 Gemini calls: per-answer analysis + next-question generation). Hit the daily 20-request free-tier quota after ~10 previous attempts + 2 interview rounds (~4 additional calls) + analytics insights call (1 call)."
+  },
+  "success_rate": {"backend": "84% (16/19 planned checks passed; 3 blocked by external Gemini quota)", "frontend": "not tested (skipped per request)"},
+  "retest_needed": true,
+  "full_testing_deferred": true
+}

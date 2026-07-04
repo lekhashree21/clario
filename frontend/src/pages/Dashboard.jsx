@@ -4,6 +4,7 @@ import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianG
 import { fetchHistory, fetchStats, deleteAttempt } from "../lib/api";
 import { Trash2, ArrowUpRight, TrendingUp, Award, Sparkles, ListChecks } from "lucide-react";
 import { toast } from "sonner";
+import InsightsPanel from "../components/InsightsPanel";
 
 function StatMini({ icon: Icon, label, value, testid }) {
   return (
@@ -74,8 +75,13 @@ export default function Dashboard({ withTable = false }) {
         </Link>
       </div>
 
+      {/* Insights panel (new) */}
+      <div className="mt-8">
+        <InsightsPanel />
+      </div>
+
       {/* Stat mini cards */}
-      <div className="mt-8 grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="mt-6 grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatMini testid="stat-total" icon={ListChecks} label="Attempts" value={stats.total} />
         <StatMini testid="stat-avg-overall" icon={TrendingUp} label="Avg overall" value={stats.avg_overall} />
         <StatMini testid="stat-best" icon={Award} label="Best score" value={stats.best_overall} />
