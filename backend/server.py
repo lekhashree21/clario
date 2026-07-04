@@ -93,18 +93,53 @@ def _extract_json(text: str) -> dict:
     return json.loads(text[start : end + 1])
 
 
+def _is_transient_gemini_error(err: Exception) -> bool:
+    """Retry on 5xx/network/timeout; do NOT retry on 4xx (quota, bad request)."""
+    msg = str(err)
+    if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "quota" in msg.lower():
+        return False
+    if "400" in msg or "INVALID_ARGUMENT" in msg or "PERMISSION_DENIED" in msg or "403" in msg:
+        return False
+    transient_markers = (
+        "500", "502", "503", "504",
+        "INTERNAL", "UNAVAILABLE", "DEADLINE_EXCEEDED",
+        "timeout", "Timeout", "ConnectionError", "ConnectionReset",
+        "Temporary", "TransientError",
+    )
+    return any(m in msg for m in transient_markers) or isinstance(err, (TimeoutError, ConnectionError))
+
+
+def _gemini_generate(*, model: str, contents, config, max_attempts: int = 3, base_delay: float = 0.75):
+    """Call Gemini generate_content with retry on transient errors (5xx/network/timeout).
+    Fast-fails on 4xx (quota, bad request). Sleeps with exponential backoff between attempts.
+    """
+    import time
+    gclient = _gemini_client()
+    last_err: Optional[Exception] = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            return gclient.models.generate_content(model=model, contents=contents, config=config)
+        except Exception as e:
+            last_err = e
+            if not _is_transient_gemini_error(e) or attempt == max_attempts:
+                raise
+            delay = base_delay * (2 ** (attempt - 1))
+            logger.warning("Transient Gemini error (attempt %d/%d), retrying in %.2fs: %s",
+                           attempt, max_attempts, delay, e)
+            time.sleep(delay)
+    # unreachable
+    raise last_err  # type: ignore
+
+
 async def analyze_audio_with_gemini(audio_bytes: bytes, mime_type: str, duration_sec: float) -> dict:
     if not GEMINI_API_KEY:
         raise HTTPException(status_code=500, detail="GEMINI_API_KEY is not configured")
 
-    gclient = genai.Client(api_key=GEMINI_API_KEY)
-
     audio_part = gtypes.Part.from_bytes(data=audio_bytes, mime_type=mime_type)
-
     prompt = ANALYSIS_PROMPT + f"\n\nRecording duration (seconds): {duration_sec:.1f}"
 
     try:
-        response = gclient.models.generate_content(
+        response = _gemini_generate(
             model="gemini-2.5-flash",
             contents=[audio_part, prompt],
             config=gtypes.GenerateContentConfig(
@@ -265,9 +300,8 @@ def _gemini_client():
 
 
 def _gemini_text_json(prompt: str) -> dict:
-    gclient = _gemini_client()
     try:
-        resp = gclient.models.generate_content(
+        resp = _gemini_generate(
             model="gemini-2.5-flash",
             contents=[prompt],
             config=gtypes.GenerateContentConfig(
@@ -334,11 +368,10 @@ Return ONLY strict JSON:
 
 
 async def _analyze_answer(audio_bytes: bytes, mime: str, question: str) -> dict:
-    gclient = _gemini_client()
     audio_part = gtypes.Part.from_bytes(data=audio_bytes, mime_type=mime)
     prompt = ANSWER_ANALYSIS_PROMPT.format(question=question)
     try:
-        resp = gclient.models.generate_content(
+        resp = _gemini_generate(
             model="gemini-2.5-flash",
             contents=[audio_part, prompt],
             config=gtypes.GenerateContentConfig(
