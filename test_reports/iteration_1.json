@@ -1,0 +1,24 @@
+{
+  "summary": "Backend-only smoke test of Communication Assessment Agent API. All 7 endpoints validated end-to-end via external URL, including Gemini 2.5-flash integration with a live audio upload. Full CRUD + stats + Gemini contract verified.",
+  "tested_scope": ["backend", "integration"],
+  "passed": [
+    "GET /api/ -> 200, {status: ok}",
+    "GET /api/history -> 200, [] initially and populated after insert",
+    "GET /api/stats -> 200, has keys total/avg_overall/best_overall/avg_filler",
+    "POST /api/analyze with empty file -> 400 'Empty audio upload' (edge case)",
+    "POST /api/analyze with 8s 16kHz mono WAV (audio/wav) -> 200; Gemini call succeeded and returned valid JSON parsed into Attempt (id, created_at, duration_sec, transcript, scores{clarity,filler_words,pace_wpm,grammar,overall}, filler_breakdown, feedback, strengths, summary). Silent tone correctly detected: summary='The audio recording is silent, so no analysis can be provided.', all scores 0",
+    "Persistence: after analyze, GET /api/history returns array of length 1 containing the new attempt id",
+    "GET /api/attempts/{id} returns the stored attempt (200) and 404 for unknown id",
+    "DELETE /api/attempts/{id} -> 200 {deleted:true}; subsequent GET returns 404; stats count decrements to 0"
+  ],
+  "failed": [],
+  "action_items": [],
+  "gemini_integration": {
+    "key_valid": true,
+    "model": "gemini-2.5-flash",
+    "notes": "GEMINI_API_KEY in /app/backend/.env is valid. Live call succeeded with response_mime_type=application/json. _extract_json path exercised. Test used a synthetic 8s 220Hz sine tone (no speech), so scores are 0 which is the correct/expected behavior per prompt."
+  },
+  "success_rate": {"backend": "100%", "frontend": "not tested (skipped per request)"},
+  "retest_needed": false,
+  "full_testing_deferred": true
+}
