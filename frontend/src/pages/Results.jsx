@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useLocation, useParams, Link } from "react-router-dom";
 import { fetchAttempt } from "../lib/api";
-import { CheckCircle2, ArrowUpRight, MessageSquareQuote, Gauge, Timer, SpellCheck, Feather, Loader2 } from "lucide-react";
+import { CheckCircle2, CircleOff, ArrowUpRight, MessageSquareQuote, Gauge, Timer, SpellCheck, Feather, Loader2, Sparkles } from "lucide-react";
 
 function Ring({ value = 0, size = 220, stroke = 14, label = "Overall" }) {
   const r = (size - stroke) / 2;
@@ -74,6 +74,14 @@ export default function Results() {
 
   const s = attempt.scores || {};
   const fillerEntries = Object.entries(attempt.filler_breakdown || {}).filter(([, v]) => v > 0);
+  const starBreakdown = attempt.star_breakdown || {};
+  const confidenceValue = s.confidence ?? attempt.confidence ?? 0;
+  const starItems = [
+    { key: "situation", label: "Situation" },
+    { key: "task", label: "Task" },
+    { key: "action", label: "Action" },
+    { key: "result", label: "Result" },
+  ];
 
   return (
     <div className="max-w-6xl mx-auto pb-20 fade-up" data-testid="results-page">
@@ -101,6 +109,7 @@ export default function Results() {
           <StatCard testId="stat-fillers" icon={Feather} label="Filler words" value={s.filler_words ?? 0} help="Fewer is better" />
           <StatCard testId="stat-pace" icon={Timer} label="Pace" value={s.pace_wpm ?? 0} suffix="wpm" help="Ideal ~130–160 wpm" />
           <StatCard testId="stat-grammar" icon={SpellCheck} label="Grammar" value={s.grammar ?? 0} suffix="/100" />
+          <StatCard testId="stat-confidence" icon={Sparkles} label="Confidence" value={confidenceValue} suffix="/10" help="Assertive vs hesitant delivery" />
         </div>
       </div>
 
@@ -159,12 +168,36 @@ export default function Results() {
         </div>
       </div>
 
-      {/* Transcript */}
-      <div className="mt-6 bg-white rounded-2xl border border-slate-200 p-6 md:p-8" data-testid="transcript-card">
-        <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#009DAE]">Transcript</p>
-        <p className="mt-4 text-slate-700 leading-relaxed whitespace-pre-wrap" data-testid="transcript-text">
-          {attempt.transcript || "—"}
-        </p>
+      <div className="mt-6 grid lg:grid-cols-[1.1fr_0.9fr] gap-6">
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8" data-testid="star-card">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-[#E0F7FA] flex items-center justify-center">
+              <CheckCircle2 size={18} className="text-[#009DAE]" />
+            </div>
+            <h2 className="font-display text-xl font-semibold text-[#0B2B36]">STAR checklist</h2>
+          </div>
+          <div className="mt-5 space-y-3">
+            {starItems.map(({ key, label }) => {
+              const present = Boolean(starBreakdown[key]);
+              return (
+                <div key={key} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
+                  {present ? <CheckCircle2 size={16} className="text-emerald-600" /> : <CircleOff size={16} className="text-slate-400" />}
+                  <span className="text-sm text-slate-700">{label}</span>
+                </div>
+              );
+            })}
+            {starBreakdown.missing_note && (
+              <p className="text-sm text-slate-600 border-l-2 border-[#009DAE] pl-3">{starBreakdown.missing_note}</p>
+            )}
+          </div>
+        </div>
+
+        <div className="bg-white rounded-2xl border border-slate-200 p-6 md:p-8" data-testid="transcript-card">
+          <p className="text-xs font-bold uppercase tracking-[0.28em] text-[#009DAE]">Transcript</p>
+          <p className="mt-4 text-slate-700 leading-relaxed whitespace-pre-wrap" data-testid="transcript-text">
+            {attempt.transcript || "—"}
+          </p>
+        </div>
       </div>
     </div>
   );

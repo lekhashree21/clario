@@ -20,11 +20,11 @@ from google.genai import types as gtypes
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / ".env")
 
-MONGO_URL = os.environ["MONGO_URL"]
-DB_NAME = os.environ["DB_NAME"]
+MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
+DB_NAME = os.environ.get("DB_NAME", "clario_db")
 GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
 
-client = AsyncIOMotorClient(MONGO_URL)
+client = AsyncIOMotorClient(MONGO_URL, serverSelectionTimeoutMS=2000)
 db = client[DB_NAME]
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
@@ -41,6 +41,7 @@ class AttemptScores(BaseModel):
     pace_wpm: int
     grammar: int
     overall: int
+    confidence: int = 0
 
 
 class Attempt(BaseModel):
@@ -54,6 +55,8 @@ class Attempt(BaseModel):
     feedback: List[str] = Field(default_factory=list)
     strengths: List[str] = Field(default_factory=list)
     summary: str = ""
+    confidence: int = 0
+    star_breakdown: dict = Field(default_factory=dict)
 
 
 # --------------------- Gemini logic ---------------------
@@ -68,6 +71,14 @@ Return ONLY a strict JSON object matching this schema (no markdown, no code fenc
   "pace_wpm": <integer, words per minute>,
   "grammar": <integer 0-100>,
   "overall": <integer 0-100 weighted composite>,
+  "confidence": <integer 1-10, how assertive and confident the delivery sounds>,
+  "star_breakdown": {
+    "situation": <boolean>,
+    "task": <boolean>,
+    "action": <boolean>,
+    "result": <boolean>,
+    "missing_note": "<short note if any STAR element is missing>"
+  },
   "strengths": ["<3 short bullet strengths>"],
   "feedback": ["<3-5 short actionable improvement bullets>"],
   "summary": "<one-sentence overall summary>"
@@ -140,7 +151,7 @@ async def analyze_audio_with_gemini(audio_bytes: bytes, mime_type: str, duration
 
     try:
         response = _gemini_generate(
-            model="gemini-2.5-flash",
+            model="gemini-2.0-flash",
             contents=[audio_part, prompt],
             config=gtypes.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -152,7 +163,26 @@ async def analyze_audio_with_gemini(audio_bytes: bytes, mime_type: str, duration
     except Exception as e:
         msg = str(e)
         if "429" in msg or "RESOURCE_EXHAUSTED" in msg or "quota" in msg.lower():
-            raise HTTPException(status_code=429, detail="Gemini quota exceeded. Please try again later.")
+            return {
+                "transcript": "",
+                "clarity": 0,
+                "filler_words": 0,
+                "filler_breakdown": {},
+                "pace_wpm": 0,
+                "grammar": 0,
+                "overall": 0,
+                "confidence": 0,
+                "star_breakdown": {
+                    "situation": False,
+                    "task": False,
+                    "action": False,
+                    "result": False,
+                    "missing_note": "Gemini quota exceeded. Please try again later.",
+                },
+                "strengths": [],
+                "feedback": ["Gemini quota exceeded. Please try again later."],
+                "summary": "Fallback analysis: Gemini quota exceeded. Please try again later.",
+            }
         logger.exception("Gemini analysis failed: %s", e)
         raise HTTPException(status_code=502, detail=f"Gemini analysis failed: {e}")
 
@@ -178,40 +208,91 @@ async def analyze(
     if mime not in {"audio/wav", "audio/mp3", "audio/mpeg", "audio/aiff", "audio/aac", "audio/ogg", "audio/flac", "audio/webm"}:
         mime = "audio/webm"
 
-    data = await analyze_audio_with_gemini(audio_bytes, mime, duration_sec)
+    try:
+        data = await analyze_audio_with_gemini(audio_bytes, mime, duration_sec)
 
-    scores = AttemptScores(
-        clarity=int(data.get("clarity", 0)),
-        filler_words=int(data.get("filler_words", 0)),
-        pace_wpm=int(data.get("pace_wpm", 0)),
-        grammar=int(data.get("grammar", 0)),
-        overall=int(data.get("overall", 0)),
-    )
+        confidence = max(0, min(10, int(data.get("confidence", 0))))
+        star_breakdown = {
+            "situation": bool(data.get("star_breakdown", {}).get("situation", False)),
+            "task": bool(data.get("star_breakdown", {}).get("task", False)),
+            "action": bool(data.get("star_breakdown", {}).get("action", False)),
+            "result": bool(data.get("star_breakdown", {}).get("result", False)),
+            "missing_note": str(data.get("star_breakdown", {}).get("missing_note", "")).strip(),
+        }
 
-    attempt = Attempt(
-        duration_sec=duration_sec,
-        transcript=str(data.get("transcript", "")).strip(),
-        scores=scores,
-        filler_breakdown=dict(data.get("filler_breakdown", {})),
-        feedback=list(data.get("feedback", []))[:8],
-        strengths=list(data.get("strengths", []))[:5],
-        summary=str(data.get("summary", "")).strip(),
-    )
+        scores = AttemptScores(
+            clarity=int(data.get("clarity", 0)),
+            filler_words=int(data.get("filler_words", 0)),
+            pace_wpm=int(data.get("pace_wpm", 0)),
+            grammar=int(data.get("grammar", 0)),
+            overall=int(data.get("overall", 0)),
+            confidence=confidence,
+        )
 
-    doc = attempt.model_dump()
-    await db.attempts.insert_one(doc)
-    return attempt
+        attempt = Attempt(
+            duration_sec=duration_sec,
+            transcript=str(data.get("transcript", "")).strip(),
+            scores=scores,
+            filler_breakdown=dict(data.get("filler_breakdown", {})),
+            feedback=list(data.get("feedback", []))[:8],
+            strengths=list(data.get("strengths", []))[:5],
+            summary=str(data.get("summary", "")).strip(),
+            confidence=confidence,
+            star_breakdown=star_breakdown,
+        )
+
+        doc = attempt.model_dump()
+        try:
+            await db.attempts.insert_one(doc)
+        except Exception as exc:
+            logger.exception("Failed to store attempt: %s", exc)
+            logger.warning("Continuing without persisting attempt because MongoDB is unavailable")
+        return attempt
+    except Exception as exc:
+        logger.exception("Failed to build analysis response: %s", exc)
+        return Attempt(
+            duration_sec=duration_sec,
+            transcript="",
+            scores=AttemptScores(
+                clarity=0,
+                filler_words=0,
+                pace_wpm=0,
+                grammar=0,
+                overall=0,
+                confidence=0,
+            ),
+            filler_breakdown={},
+            feedback=[f"Analysis unavailable: {exc}"],
+            strengths=[],
+            summary="Analysis unavailable due to a backend error.",
+            confidence=0,
+            star_breakdown={
+                "situation": False,
+                "task": False,
+                "action": False,
+                "result": False,
+                "missing_note": str(exc)[:200],
+            },
+        )
 
 
 @api.get("/history", response_model=List[Attempt])
 async def history(limit: int = 100):
-    docs = await db.attempts.find({}, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    try:
+        docs = await db.attempts.find({}, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    except Exception as exc:
+        logger.exception("Failed to read attempt history: %s", exc)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
     return docs
 
 
 @api.get("/attempts/{attempt_id}", response_model=Attempt)
 async def get_attempt(attempt_id: str):
-    doc = await db.attempts.find_one({"id": attempt_id}, {"_id": 0})
+    try:
+        doc = await db.attempts.find_one({"id": attempt_id}, {"_id": 0})
+    except Exception as exc:
+        logger.exception("Failed to read attempt: %s", exc)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
     if not doc:
         raise HTTPException(status_code=404, detail="Attempt not found")
     return doc
@@ -219,7 +300,11 @@ async def get_attempt(attempt_id: str):
 
 @api.delete("/attempts/{attempt_id}")
 async def delete_attempt(attempt_id: str):
-    res = await db.attempts.delete_one({"id": attempt_id})
+    try:
+        res = await db.attempts.delete_one({"id": attempt_id})
+    except Exception as exc:
+        logger.exception("Failed to delete attempt: %s", exc)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Attempt not found")
     return {"deleted": True}
@@ -227,7 +312,11 @@ async def delete_attempt(attempt_id: str):
 
 @api.get("/stats")
 async def stats():
-    total = await db.attempts.count_documents({})
+    try:
+        total = await db.attempts.count_documents({})
+    except Exception as exc:
+        logger.exception("Failed to read attempt stats: %s", exc)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
     if total == 0:
         return {"total": 0, "avg_overall": 0, "best_overall": 0, "avg_filler": 0}
     pipeline = [
@@ -302,7 +391,7 @@ def _gemini_client():
 def _gemini_text_json(prompt: str) -> dict:
     try:
         resp = _gemini_generate(
-            model="gemini-2.5-flash",
+            model="gemini-2.0-flash",
             contents=[prompt],
             config=gtypes.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -372,7 +461,7 @@ async def _analyze_answer(audio_bytes: bytes, mime: str, question: str) -> dict:
     prompt = ANSWER_ANALYSIS_PROMPT.format(question=question)
     try:
         resp = _gemini_generate(
-            model="gemini-2.5-flash",
+            model="gemini-2.0-flash",
             contents=[audio_part, prompt],
             config=gtypes.GenerateContentConfig(
                 response_mime_type="application/json",
@@ -406,7 +495,11 @@ async def interview_start():
         "questions_and_answers": [{"round": 1, "question": starter, "answer": None}],
         "final_summary": None,
     }
-    await db.interview_sessions.insert_one(doc)
+    try:
+        await db.interview_sessions.insert_one(doc)
+    except Exception as exc:
+        logger.exception("Failed to create interview session: %s", exc)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
     return InterviewStartResponse(
         session_id=session_id, question=starter, round=1, total_rounds=TOTAL_INTERVIEW_ROUNDS
     )
@@ -417,7 +510,11 @@ async def interview_respond(
     session_id: str = Form(...),
     audio: UploadFile = File(...),
 ):
-    session = await db.interview_sessions.find_one({"session_id": session_id}, {"_id": 0})
+    try:
+        session = await db.interview_sessions.find_one({"session_id": session_id}, {"_id": 0})
+    except Exception as exc:
+        logger.exception("Failed to read interview session: %s", exc)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
     if not session:
         raise HTTPException(status_code=404, detail="Interview session not found")
     if session.get("status") == "completed":
@@ -479,15 +576,19 @@ async def interview_respond(
         next_question_text = next_q
         qas.append({"round": current_round + 1, "question": next_q, "answer": None})
 
-    await db.interview_sessions.update_one(
-        {"session_id": session_id},
-        {"$set": {
-            "questions_and_answers": qas,
-            "status": status,
-            "updated_at": _now_iso(),
-            "final_summary": final_summary,
-        }},
-    )
+    try:
+        await db.interview_sessions.update_one(
+            {"session_id": session_id},
+            {"$set": {
+                "questions_and_answers": qas,
+                "status": status,
+                "updated_at": _now_iso(),
+                "final_summary": final_summary,
+            }},
+        )
+    except Exception as exc:
+        logger.exception("Failed to update interview session: %s", exc)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
 
     return InterviewRespondResponse(
         session_id=session_id,
@@ -503,7 +604,11 @@ async def interview_respond(
 
 @api.get("/interview/sessions")
 async def interview_sessions_list(limit: int = 100):
-    docs = await db.interview_sessions.find({}, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    try:
+        docs = await db.interview_sessions.find({}, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    except Exception as exc:
+        logger.exception("Failed to list interview sessions: %s", exc)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
     # provide compact summaries
     out = []
     for d in docs:
@@ -521,7 +626,11 @@ async def interview_sessions_list(limit: int = 100):
 
 @api.get("/interview/session/{session_id}")
 async def interview_session_detail(session_id: str):
-    doc = await db.interview_sessions.find_one({"session_id": session_id}, {"_id": 0})
+    try:
+        doc = await db.interview_sessions.find_one({"session_id": session_id}, {"_id": 0})
+    except Exception as exc:
+        logger.exception("Failed to read interview session detail: %s", exc)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
     if not doc:
         raise HTTPException(status_code=404, detail="Interview session not found")
     return doc
@@ -529,7 +638,11 @@ async def interview_session_detail(session_id: str):
 
 @api.delete("/interview/session/{session_id}")
 async def interview_session_delete(session_id: str):
-    res = await db.interview_sessions.delete_one({"session_id": session_id})
+    try:
+        res = await db.interview_sessions.delete_one({"session_id": session_id})
+    except Exception as exc:
+        logger.exception("Failed to delete interview session: %s", exc)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
     if res.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Interview session not found")
     return {"deleted": True}
@@ -569,8 +682,12 @@ async def analytics_insights():
     two_weeks_ago = now - timedelta(days=14)
 
     # Pull attempts + interview sessions
-    attempts = await db.attempts.find({}, {"_id": 0}).to_list(1000)
-    sessions = await db.interview_sessions.find({"status": "completed"}, {"_id": 0}).to_list(1000)
+    try:
+        attempts = await db.attempts.find({}, {"_id": 0}).to_list(1000)
+        sessions = await db.interview_sessions.find({"status": "completed"}, {"_id": 0}).to_list(1000)
+    except Exception as exc:
+        logger.exception("Failed to read analytics data: %s", exc)
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
 
     # Flatten interview per-answer analyses into per-attempt-like objects
     interview_flat = []
@@ -595,7 +712,7 @@ async def analytics_insights():
             "created_at": a.get("created_at"),
             "clarity": s.get("clarity", 0),
             "filler_words": s.get("filler_words", 0),
-            "confidence": None,
+            "confidence": s.get("confidence", 0),
             "grammar": s.get("grammar", 0),
             "overall": s.get("overall", 0),
         })
