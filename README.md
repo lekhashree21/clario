@@ -43,6 +43,4 @@ docker build -t clario-frontend \
 docker run -p 3000:80 clario-frontend
 ```
 
-## Local (Supervisor is already used in dev)
-Hot-reload is on. Restart if `.env` changes:
-`sudo supervisorctl restart backend`
+
